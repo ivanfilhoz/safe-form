@@ -221,10 +221,10 @@ export const useForm = <Input extends FormInput, FormResponse>({
     setFieldErrors({})
     setRootError(null)
     setServerErrorsStale(true)
-    setResponseVisibility(isPending ? 'pending' : 'cleared')
+    setResponseVisibility('cleared')
     setIsDirty(false)
     flush()
-  }, [flush, initialValues, isPending])
+  }, [flush, initialValues])
 
   const getValues = useCallback<ReturnObject['getValues']>(() => {
     return values.current

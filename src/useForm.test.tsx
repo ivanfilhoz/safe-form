@@ -208,6 +208,54 @@ describe('useForm', () => {
     expect(action).toHaveBeenCalledTimes(2)
   })
 
+  test.each([
+    'during the action',
+    'after it settles'
+  ])('reset uses the current submission state when called %s', async (when) => {
+    let finishNext: (() => void) | undefined
+    const nextResult = new Promise<FormState<SignupInput, string>>(
+      (resolve) => {
+        finishNext = () => resolve({ response: 'Second result' })
+      }
+    )
+    const action = vi
+      .fn<FormAction<SignupInput, string>>()
+      .mockResolvedValueOnce({ response: 'First result' })
+      .mockReturnValueOnce(nextResult)
+    const initialValues = { name: 'Initial value' }
+    const { result } = renderHook(() => useForm({ action, initialValues }))
+
+    await act(async () => result.current.submit())
+    expect(result.current.response).toBe('First result')
+    const resetBeforeAction = result.current.reset
+
+    act(() => result.current.setField('name', 'Next entry', false))
+    await act(async () => result.current.submit())
+    expect(result.current.isPending).toBe(true)
+    const resetWhilePending = result.current.reset
+
+    if (when === 'during the action') {
+      await act(async () => resetBeforeAction())
+      expect(result.current.getValues()).toEqual(initialValues)
+      expect(result.current.response).toBeNull()
+      expect(result.current.error).toBeNull()
+      expect(result.current.isPending).toBe(true)
+    }
+
+    await act(async () => finishNext?.())
+    expect(result.current.isPending).toBe(false)
+    expect(result.current.response).toBe('Second result')
+
+    if (when === 'after it settles') {
+      await act(async () => resetWhilePending())
+      expect(result.current.getValues()).toEqual(initialValues)
+      expect(result.current.response).toBeNull()
+      expect(result.current.error).toBeNull()
+    }
+
+    expect(action).toHaveBeenCalledTimes(2)
+  })
+
   test('client-side validation supersedes stale server errors', async () => {
     const action: FormAction<SignupInput, string> = async () => ({
       error: 'This name is taken'
