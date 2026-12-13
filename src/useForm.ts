@@ -188,6 +188,17 @@ export const useForm = <Input extends FormInput, FormResponse>({
       onError?.(error, fieldErrors, rootError)
     }
   })
+  const [responseVisibility, setResponseVisibility] = useState<
+    'visible' | 'cleared' | 'pending'
+  >('visible')
+
+  // Keep the cleared response hidden until the next action settles, even
+  // when the action returns the same response as before.
+  if (responseVisibility === 'cleared' && isPending) {
+    setResponseVisibility('pending')
+  } else if (responseVisibility === 'pending' && !isPending) {
+    setResponseVisibility('visible')
+  }
 
   const inputRef = useRef<
     { [field in keyof Input]?: RefObject<BindableField | null> } | null
@@ -210,9 +221,10 @@ export const useForm = <Input extends FormInput, FormResponse>({
     setFieldErrors({})
     setRootError(null)
     setServerErrorsStale(true)
+    setResponseVisibility(isPending ? 'pending' : 'cleared')
     setIsDirty(false)
     flush()
-  }, [flush, initialValues])
+  }, [flush, initialValues, isPending])
 
   const getValues = useCallback<ReturnObject['getValues']>(() => {
     return values.current
@@ -468,7 +480,7 @@ export const useForm = <Input extends FormInput, FormResponse>({
 
   return {
     error: displayedError,
-    response: serverResponse,
+    response: responseVisibility === 'visible' ? serverResponse : null,
     fieldErrors: displayedFieldErrors,
     rootError: displayedRootError,
     isPending,
