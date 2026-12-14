@@ -1,12 +1,14 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor
 } from '@testing-library/react'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { FormAction, FormState } from './types'
 import { useForm } from './useForm'
 
@@ -157,6 +159,101 @@ describe('useForm', () => {
 
     expect(dateInput.value).toBe('1992-05-14')
     expect(checkbox.checked).toBe(true)
+  })
+
+  test.each([
+    { label: 'success', state: { response: 'First result' } },
+    { label: 'failure', state: { error: 'First attempt failed' } },
+    { label: 'false response', state: { response: false } }
+  ])('reset clears a completed $label before the next submission', async ({
+    state
+  }) => {
+    const nextResponse = state.response === false ? false : 'Next result'
+    const nextState =
+      state.response === false ? state : { response: nextResponse }
+    let finishNext: (() => void) | undefined
+    const nextResult = new Promise<FormState<SignupInput, string | boolean>>(
+      (resolve) => {
+        finishNext = () => resolve(nextState)
+      }
+    )
+    const action = vi
+      .fn<FormAction<SignupInput, string | boolean>>()
+      .mockResolvedValueOnce(state)
+      .mockReturnValueOnce(nextResult)
+    const initialValues = { name: 'Initial value' }
+    const { result } = renderHook(() => useForm({ action, initialValues }))
+
+    act(() => result.current.setField('name', 'First entry', false))
+    await act(async () => result.current.submit())
+    expect(result.current.getValues()).toEqual({ name: 'First entry' })
+    expect(result.current.error).toBe(state.error ?? null)
+    expect(result.current.response).toBe(state.response ?? null)
+
+    act(() => result.current.reset())
+    expect(result.current.getValues()).toEqual(initialValues)
+    expect(result.current.error).toBeNull()
+    expect(result.current.response).toBeNull()
+
+    act(() => result.current.setField('name', 'Next entry', false))
+    await act(async () => result.current.submit())
+    expect(result.current.isPending).toBe(true)
+    expect(result.current.response).toBeNull()
+
+    await act(async () => finishNext?.())
+    expect(result.current.isPending).toBe(false)
+    expect(result.current.getValues()).toEqual({ name: 'Next entry' })
+    expect(result.current.error).toBeNull()
+    expect(result.current.response).toBe(nextResponse)
+    expect(action).toHaveBeenCalledTimes(2)
+  })
+
+  test.each([
+    'during the action',
+    'after it settles'
+  ])('reset uses the current submission state when called %s', async (when) => {
+    let finishNext: (() => void) | undefined
+    const nextResult = new Promise<FormState<SignupInput, string>>(
+      (resolve) => {
+        finishNext = () => resolve({ response: 'Second result' })
+      }
+    )
+    const action = vi
+      .fn<FormAction<SignupInput, string>>()
+      .mockResolvedValueOnce({ response: 'First result' })
+      .mockReturnValueOnce(nextResult)
+    const initialValues = { name: 'Initial value' }
+    const { result } = renderHook(() => useForm({ action, initialValues }))
+
+    await act(async () => result.current.submit())
+    expect(result.current.response).toBe('First result')
+    const resetBeforeAction = result.current.reset
+
+    act(() => result.current.setField('name', 'Next entry', false))
+    await act(async () => result.current.submit())
+    expect(result.current.isPending).toBe(true)
+    const resetWhilePending = result.current.reset
+
+    if (when === 'during the action') {
+      await act(async () => resetBeforeAction())
+      expect(result.current.getValues()).toEqual(initialValues)
+      expect(result.current.response).toBeNull()
+      expect(result.current.error).toBeNull()
+      expect(result.current.isPending).toBe(true)
+    }
+
+    await act(async () => finishNext?.())
+    expect(result.current.isPending).toBe(false)
+    expect(result.current.response).toBe('Second result')
+
+    if (when === 'after it settles') {
+      await act(async () => resetWhilePending())
+      expect(result.current.getValues()).toEqual(initialValues)
+      expect(result.current.response).toBeNull()
+      expect(result.current.error).toBeNull()
+    }
+
+    expect(action).toHaveBeenCalledTimes(2)
   })
 
   test('client-side validation supersedes stale server errors', async () => {
